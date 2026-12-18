@@ -38,10 +38,11 @@
     new ResizeObserver(caler).observe(ba);
     caler();
 
+    const fond = 'fond' in ba.dataset;
     const bouton = document.createElement('button');
     bouton.type = 'button';
     bouton.className = 'ba-btn';
-    ba.append(bouton);
+    if (!fond) ba.append(bouton);
     const regler = (peinte) => {
       ba.classList.toggle('peinte', peinte);
       bouton.textContent = peinte ? "Revoir l'avant" : "Voir l'après";
@@ -55,29 +56,75 @@
     new IntersectionObserver((es, o) => {
       if (!es.some((e) => e.isIntersecting)) return;
       o.disconnect();
-      Promise.all([charge(avant), charge(apres)]).then(() => setTimeout(() => { if (!touche) regler(true); }, calme ? 0 : 900));
+      Promise.all([charge(avant), charge(apres)]).then(() => setTimeout(() => { if (!touche) regler(true); }, calme ? 0 : fond ? 350 : 900));
     }, { threshold: 0.35 }).observe(ba);
   });
 
-  const form = document.getElementById('formulaire');
+  // Demande de devis en trois étapes, en haut et en bas de page.
+  const premier = document.querySelector('.demande');
+  const second = premier.cloneNode(true);
+  document.querySelector('.devis-in').append(second);
+
+  const brancher = (form) => {
+    const etapes = [...form.querySelectorAll('.etape')];
+    const avance = form.querySelector('.d-avance i');
+    const suite = form.querySelector('.d-suite span');
+    const precedent = form.querySelector('.d-retour');
+    const retour = form.querySelector('.retour');
+    let n = 1;
+    const aller = (k, focus) => {
+      n = k;
+      etapes.forEach((e, i) => { e.hidden = i !== n - 1; });
+      avance.style.width = `${(n * 100) / 3}%`;
+      suite.textContent = n === 3 ? 'Être rappelé' : 'Continuer';
+      precedent.hidden = n === 1;
+      retour.textContent = '';
+      if (focus) etapes[n - 1].querySelector('input').focus({ preventScroll: true });
+    };
+    // Au doigt ou à la souris, choisir un projet passe à la suite ; au clavier on valide soi-même.
+    form.querySelectorAll('.tuiles label').forEach((l) => l.addEventListener('click', (ev) => {
+      if (ev.target.tagName !== 'INPUT' && ev.detail > 0) setTimeout(() => { if (n === 1) aller(2); }, 260);
+    }));
+    precedent.addEventListener('click', () => aller(n - 1));
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      if (n === 1) {
+        if (!form.elements.projet.value) { retour.textContent = 'Choisissez un type de projet.'; return; }
+        aller(2, true);
+        return;
+      }
+      if (n === 2) { aller(3, true); return; }
+      const vide = ['nom', 'tel'].find((c) => !form.elements[c].value.trim());
+      if (vide) {
+        retour.textContent = vide === 'nom' ? 'Indiquez votre nom.' : 'Indiquez un numéro pour être rappelé.';
+        form.elements[vide].focus();
+        return;
+      }
+      form.reset();
+      aller(1);
+      retour.textContent = 'Aperçu du site : une fois en ligne, votre demande arrivera directement à Enzo.';
+    });
+    return aller;
+  };
+  brancher(premier);
+  const allerBas = brancher(second);
+
   document.querySelectorAll('[data-projet]').forEach((a) => a.addEventListener('click', () => {
-    form.querySelector(`input[value="${a.dataset.projet}"]`).checked = true;
+    second.querySelector(`input[value="${a.dataset.projet}"]`).checked = true;
+    allerBas(2);
+  }));
+  document.querySelectorAll('[data-ville]').forEach((a) => a.addEventListener('click', () => {
+    second.elements.commune.value = a.dataset.ville;
+    allerBas(second.elements.projet.value ? 2 : 1);
   }));
 
-  const retour = form.querySelector('.retour');
-  form.addEventListener('submit', (ev) => {
-    ev.preventDefault();
-    const vide = ['nom', 'tel'].find((c) => !form.elements[c].value.trim());
-    if (vide) {
-      retour.textContent = vide === 'nom' ? 'Indiquez votre nom.' : 'Indiquez un numéro pour être rappelé.';
-      form.elements[vide].focus();
-      return;
-    }
-    retour.textContent = 'Aperçu du site : une fois en ligne, votre demande arrivera directement à Enzo.';
-    form.reset();
-  });
-
-  // La barre du bas s'efface quand le formulaire est à l'écran.
+  // La barre du bas s'efface quand un formulaire est à l'écran.
   const barre = document.querySelector('.barre');
-  new IntersectionObserver(([e]) => barre.classList.toggle('cachee', e.isIntersecting), { threshold: 0.1 }).observe(document.getElementById('devis'));
+  const vus = new Set();
+  const oeil = new IntersectionObserver((es) => {
+    es.forEach((e) => (e.isIntersecting ? vus.add(e.target) : vus.delete(e.target)));
+    barre.classList.toggle('cachee', vus.size > 0);
+  }, { threshold: 0.35 });
+  oeil.observe(premier);
+  oeil.observe(second);
 })();
